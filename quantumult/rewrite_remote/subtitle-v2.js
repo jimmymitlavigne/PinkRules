@@ -3,7 +3,7 @@
   'use strict';
   const API='https://api-shoulei-ssl.xunlei.com/oracle/subtitle';
   const STORE='subtitle.adapter.v2', TTL=86400000, BASE=1900000000, RANGE=100000000;
-  const INCLUDE_FUZZY=false;
+  const INCLUDE_FUZZY=true; // Keep all eligible results; precise matches first.
   const UA='Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36';
   const EXT=['srt','ass','ssa','vtt'];
   const BAD=new Set('hhd fhd uhd hd sd ppv fc com net www part cd disc dvd avc hevc aac ch sub subs mp web rip bd uncensored leak vr fps bit kbps chs cht big gb'.split(' '));
@@ -48,16 +48,21 @@
       if(!/^https?:\/\/[^/\s]+/i.test(link)||!EXT.includes(ext))continue;
       const d=duration(x), relevant=num(x.mt)===2||matches(t,x.name);
       if(!relevant&&!INCLUDE_FUZZY)continue;
-      const rec={code:t.code,ext,url:link,name:String(x.name||t.code+'.'+ext).split(/[\\/]/).pop(),duration:d,score:score(t,x,ext,d),order:i,relevant,languages:Array.isArray(x.languages)?x.languages.map(String):[],size:Math.max(0,num(x.size))};
+      let name=String(x.name||t.code+'.'+ext).split(/[\\/]/).pop();
+      if(!name.toLowerCase().endsWith('.'+ext))name+='.'+ext;
+      const rec={code:t.code,ext,url:link,name,duration:d,score:score(t,x,ext,d),order:i,relevant,languages:Array.isArray(x.languages)?x.languages.map(String):[],size:Math.max(0,num(x.size))};
       const old=byUrl.get(link);if(!old||Number(rec.relevant)>Number(old.relevant)||(rec.relevant===old.relevant&&rec.score>old.score))byUrl.set(link,rec);
     }
     function sort(a){a.sort((x,y)=>y.score-x.score||x.order-y.order);if(a.length){const longest=a.reduce((x,y)=>y.duration>x.duration?y:x);if(longest.duration>0){a.splice(a.indexOf(longest),1);a.unshift(longest);}}return a;}
-    const all=[...byUrl.values()];return sort(all.filter(x=>x.relevant)).concat(sort(all.filter(x=>!x.relevant)));
+    const all=[...byUrl.values()];
+    const exact=all.filter(x=>x.relevant), fuzzy=all.filter(x=>!x.relevant);
+    console.log('[Subtitle V2] upstream='+data.length+' eligible='+all.length+' exact='+exact.length+' fuzzy='+fuzzy.length);
+    return sort(exact).concat(sort(fuzzy));
   }
   async function query(code){
-    const r=await $task.fetch({url:API+'?gcid=&cid=&name='+encodeURIComponent(code),headers:{'User-Agent':UA,Accept:'application/json,text/plain,*/*'}});
+    const r=await $task.fetch({url:API+'?gcid=&cid=&name='+encodeURIComponent(code),headers:{'User-Agent':UA,Accept:'application/json,text/plain,*/*'},opts:{timeout:8}});
     if(num(r.statusCode)!==200)throw Error('Xunlei HTTP '+r.statusCode);
-    const p=JSON.parse(r.body);if(String(p.code)!=='0'||!Array.isArray(p.data))throw Error('Invalid Xunlei response');
+    const p=JSON.parse(r.body);if(Number(p.code)!==0||!Array.isArray(p.data))throw Error('Invalid Xunlei response');
     return p.data;
   }
   async function search(t){let list=rank(t,await query(t.code));if(!list.length&&t.short)list=rank(t,await query(t.short));return list;}
@@ -114,7 +119,8 @@
   const isSearch=(/\/v1\/sub\/search(?:\?|$)/i.test(url)||isOS&&/\/api\/v1\/subtitles(?:\?|$)/i.test(url));
   try{
     if(isSearch){
-      const q=param(isOS?'query':'q'),t=identify(q);if(!t)return emptySearch(isOS,q);
+      const q=param(isOS?'query':'q'),t=identify(q);if(!t){console.log('[Subtitle V2] keyword not recognized');return emptySearch(isOS,q);}
+      console.log('[Subtitle V2] search '+t.code);
       if(isOS?Math.max(1,num(param('page')))>1:Math.max(0,num(param('pos')))>0)return emptySearch(isOS,q);
       const rows=await search(t);if(!rows.length){console.log('[Subtitle V2] no matching subtitles');return emptySearch(isOS,q);}
       const c=read(), entries=rows.map((x,i)=>{x.index=i+1;return {id:alloc(c,x),x};});save(c);
