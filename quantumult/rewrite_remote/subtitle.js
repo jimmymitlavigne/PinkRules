@@ -90,28 +90,65 @@ function lang(name) {
   if (/(?:繁体|繁中|(?:^|[. _-])(?:cht|zh-tw|tc)(?:[. _-]|$))/i.test(name)) return {desc:'繁體中文',langlist:{langcht:true}};
   return {desc:'未知',langlist:{}};
 }
+function downloadURL(id,x) {
+  return 'https://api.assrt.net/v1/sub/custom-download/'+id+'/'+encodeURIComponent(x.code+'.'+x.ext);
+}
+async function getFile(x) {
+  const r=await $task.fetch({url:x.url,headers:{'User-Agent':UA,'Accept':'text/plain,*/*'},opts:{redirection:true}});
+  if (Number(r.statusCode)!==200) throw new Error('download HTTP '+r.statusCode);
+  const headers=r.headers||{};
+  const k=Object.keys(headers).find(k=>k.toLowerCase()==='content-type');
+  const type=String(k?headers[k]:'');
+  const bytes=r.bodyBytes;
+  if (/text\/html|application\/(?:[^;]+\+)?json/i.test(type)) throw new Error('unexpected content type '+type);
+  if (typeof r.body==='string' && /^\s*(?:<!doctype\s+html|<html\b|\{)/i.test(r.body)) throw new Error('upstream returned an error page');
+  if (bytes && bytes.byteLength>0) return {bodyBytes:bytes,length:bytes.byteLength};
+  if (typeof r.body==='string' && r.body.length>0) return {body:r.body,length:r.body.length};
+  throw new Error('empty subtitle file');
+}
+async function deliver(id,c) {
+  let x=c[id];
+  if (!x) throw new Error('cached subtitle not found: '+id);
+  let payload;
+  try { payload=await getFile(x); }
+  catch(e) {
+    console.log('[Subtitle] first download failed: '+String(e));
+    const fresh=await search(x.code);
+    const same=fresh.find(y=>y.url===x.url)||fresh.find(y=>fingerprint(y)===fingerprint(x))||fresh.find(y=>y.name===x.name && y.ext===x.ext && y.duration===x.duration);
+    if (!same) throw new Error('subtitle candidate no longer available');
+    x=same;
+    payload=await getFile(x);
+    c[id]=Object.assign({},x,{at:Date.now()});
+    cacheSave(c);
+  }
+  const types={srt:'application/x-subrip',ass:'text/x-ssa',ssa:'text/x-ssa',vtt:'text/vtt'};
+  const response={status:'HTTP/1.1 200 OK',headers:{'Content-Type':types[x.ext]||'application/octet-stream','Content-Disposition':'attachment; filename="'+x.code+'.'+x.ext+'"','Cache-Control':'no-store'}};
+  if (payload.bodyBytes) response.bodyBytes=payload.bodyBytes; else response.body=payload.body;
+  console.log('[Subtitle] download OK id='+id+' size='+payload.length);
+  return $done(response);
+}
 function item(id,x,detail) {
   const type={srt:'Subrip(srt)',ass:'ASS',ssa:'SSA',vtt:'WebVTT'}[x.ext];
   const o={id:Number(id),native_name:'[迅雷] '+x.name,videoname:x.name,revision:0,subtype:type,upload_time:'1970-01-01 00:00:00',vote_score:0,release_site:'迅雷字幕',lang:lang(x.name)};
-  if (detail) Object.assign(o,{filename:x.name,title:o.native_name,url:x.url,size:x.size,down_count:0,view_count:0,filelist:[{f:x.name,s:x.size?Math.ceil(x.size/1024)+'KB':'',url:x.url}]});
+  if (detail) Object.assign(o,{filename:x.name,title:o.native_name,url:downloadURL(id,x),size:x.size,down_count:0,view_count:0,producer:{producer:'',verifier:'',source:'迅雷字幕',uploader:''},filelist:[{f:x.name,s:Math.ceil(x.size/1024)+'KB',url:downloadURL(id,x)}]});
   return o;
 }
 async function main(){
   if (/api\.opensubtitles\.com\//i.test(url)) return reply({total_pages:0,total_count:0,per_page:50,page:1,data:[]});
   const c=cacheRead();
+  const download=url.match(/\/v1\/sub\/custom-download\/(97[0-9]{7})\/[^/?#]+(?:[?#]|$)/i);
+  if (download) {
+    try { return await deliver(download[1],c); }
+    catch(e) {
+      console.log('[Subtitle] download failed id='+download[1]+' '+String(e));
+      return $done({status:'HTTP/1.1 502 Bad Gateway',headers:{'Content-Type':'text/plain; charset=utf-8','Cache-Control':'no-store'},body:'Subtitle download failed'});
+    }
+  }
   if (/\/v1\/sub\/detail\?/i.test(url)) {
     const id=param('id'), old=c[id];
+    console.log('[Subtitle] detail id='+id+' cache='+(old?'hit':'miss'));
     if (!old) return reply({status:20900,sub:{result:'subtitle not found',action:'detail',subs:[]}});
-    let x=old;
-    try {
-      const fresh=await search(old.code);
-      const same=fresh.find(y=>y.url===old.url)||fresh.find(y=>fingerprint(y)===fingerprint(old))||fresh.find(y=>y.name===old.name && y.ext===old.ext && y.duration===old.duration);
-      if (!same) throw new Error('candidate unavailable');
-      x=same; c[id]=Object.assign({},x,{at:Date.now()}); cacheSave(c);
-    } catch(e) {
-      if (Date.now()-old.at>600000) throw e;
-    }
-    return reply(pack('detail',[item(id,x,true)]));
+    return reply(pack('detail',[item(id,old,true)]));
   }
   const q=param('q'), code=codeOf(q);
   if (!code) return reply(pack('search',[],q));
