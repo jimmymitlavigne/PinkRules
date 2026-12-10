@@ -3,7 +3,6 @@
  * Only for subtitles you are authorized to access.
  */
 const API = 'https://api-shoulei-ssl.xunlei.com/oracle/subtitle';
-const MAX = 3;
 const CACHE = 'senplayer.custom.subtitle.v1';
 const TTL = 24 * 60 * 60 * 1000;
 const BASE = 970000000, RANGE = 10000000;
@@ -39,8 +38,6 @@ function cacheRead() {
   } catch (_) { return {}; }
 }
 function cacheSave(c) {
-  const keys = Object.keys(c).sort((a,b)=>c[b].at-c[a].at);
-  keys.slice(120).forEach(k=>delete c[k]);
   if (!$prefs.setValueForKey(JSON.stringify(c),CACHE)) throw new Error('cache write failed');
 }
 function key(s) {return String(s || '').toLowerCase().replace(/[^a-z0-9]/g,'');}
@@ -119,7 +116,7 @@ async function main(){
   const q=param('q'), code=codeOf(q);
   if (!code) return reply(pack('search',[],q));
   if (Number(param('pos')||0)>0) return reply(pack('search',[],q));
-  const candidates=(await search(code)).slice(0,MAX);
+  const candidates=await search(code);
   const rows=candidates.map(x=>item(alloc(c,x),x,false));
   cacheSave(c);
   console.log('[SenPlayer] '+code+' : '+rows.length+' subtitles');
