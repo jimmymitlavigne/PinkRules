@@ -1,4 +1,4 @@
-/* Subtitle V2 for Quantumult X. Search preserves native responses on misses. Optional OpenSubtitles adapter is experimental. */
+/* Subtitle V2 for Quantumult X. Search intercepts matched requests before the native server; empty results on upstream misses. Optional OpenSubtitles adapter is experimental. */
 (async function subtitleV2($request,$response,$task,$prefs,$done,console) {
   'use strict';
   const API='https://api-shoulei-ssl.xunlei.com/oracle/subtitle';
@@ -84,7 +84,10 @@
   }
   function os(id,x){const l=lang(x);return {id:String(id),type:'subtitle',attributes:{subtitle_id:String(id),language:l.os,download_count:0,new_download_count:0,hearing_impaired:false,hd:false,fps:0,votes:0,ratings:0,from_trusted:false,foreign_parts_only:false,upload_date:'1970-01-01T00:00:00Z',ai_translated:false,nb_cd:1,slug:'xunlei-'+id,machine_translated:false,release:label(x),comments:'迅雷字幕',legacy_subtitle_id:0,legacy_uploader_id:0,uploader:{uploader_id:0,name:'迅雷字幕',rank:''},feature_details:{feature_id:0,feature_type:'Movie',year:0,title:x.code,movie_name:x.code,imdb_id:0,tmdb_id:0},url:dl(id,x),related_links:[],files:[{file_id:Number(id),cd_number:1,file_name:filename(x)}]}};}
   function json(obj){return $done({status:'HTTP/1.1 200 OK',headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'},body:JSON.stringify(obj)});}
-  function native(){return $done({});}
+  function emptySearch(isOS,q){
+    if(isOS)return json({total_pages:0,total_count:0,per_page:50,page:Math.max(1,num(param('page'))),data:[]});
+    return json({status:0,sub:{action:'search',keyword:q,result:'succeed',subs:[]}});
+  }
   function error(msg){return $done({status:'HTTP/1.1 502 Bad Gateway',headers:{'Content-Type':'text/plain; charset=utf-8','Cache-Control':'no-store'},body:msg});}
   async function file(x){
     const r=await $task.fetch({url:x.url,headers:{'User-Agent':UA,Accept:'text/plain,*/*'},opts:{redirection:true}});
@@ -108,11 +111,12 @@
     return $done({status:'HTTP/1.1 200 OK',headers:{'Content-Type':{srt:'text/plain',ass:'text/plain',ssa:'text/plain',vtt:'text/vtt'}[x.ext],'Content-Disposition':'attachment; filename="'+filename(x)+'"','Cache-Control':'no-store'},...payload});
   }
   const isOS=/^https:\/\/(?:vip-)?api\.opensubtitles\.com\//i.test(url);
-  const isSearch=!!$response&&(/\/v1\/sub\/search(?:\?|$)/i.test(url)||isOS&&/\/api\/v1\/subtitles(?:\?|$)/i.test(url));
+  const isSearch=(/\/v1\/sub\/search(?:\?|$)/i.test(url)||isOS&&/\/api\/v1\/subtitles(?:\?|$)/i.test(url));
   try{
     if(isSearch){
-      const q=param(isOS?'query':'q'),t=identify(q);if(!t)return native();
-      const rows=await search(t);if(!rows.length){console.log('[Subtitle V2] no matching subtitles; native response retained');return native();}
+      const q=param(isOS?'query':'q'),t=identify(q);if(!t)return emptySearch(isOS,q);
+      if(isOS?Math.max(1,num(param('page')))>1:Math.max(0,num(param('pos')))>0)return emptySearch(isOS,q);
+      const rows=await search(t);if(!rows.length){console.log('[Subtitle V2] no matching subtitles');return emptySearch(isOS,q);}
       const c=read(), entries=rows.map((x,i)=>{x.index=i+1;return {id:alloc(c,x),x};});save(c);
       console.log('[Subtitle V2] '+t.code+' matches='+entries.length);
       if(isOS){const page=Math.max(1,num(param('page')));return json({total_pages:1,total_count:entries.length,per_page:Math.max(50,entries.length),page,data:page===1?entries.map(e=>os(e.id,e.x)):[]});}
@@ -123,7 +127,7 @@
     if(!/^19\d{8}$/.test(id)||!x){console.log('[Subtitle V2] cache miss id='+id);return error('Subtitle expired; search again');}
     if(match)return await deliver(c,id,x);
     if(isOS&&/\/api\/v1\/download(?:\?|$)/i.test(url))return json({link:dl(id,x),file_name:filename(x),message:'Local subtitle adapter'});
-    if(/\/v1\/sub\/detail(?:\?|$)/i.test(url))return json({status:0,sub:{result:'succeed',action:'detail',subs:[assrt(id,x,true)]}});
+    if(/\/v1\/sub\/detail(?:\?|$)/i.test(url)){console.log('[Subtitle V2] detail cache hit id='+id);return json({status:0,sub:{result:'succeed',action:'detail',subs:[assrt(id,x,true)]}});}
     return error('Unknown subtitle request');
-  }catch(e){console.log('[Subtitle V2] '+String(e.message||e));return isSearch?native():error('Subtitle request failed');}
+  }catch(e){console.log('[Subtitle V2] '+String(e.message||e));return isSearch?emptySearch(isOS,param(isOS?'query':'q')):error('Subtitle request failed');}
 })( $request, typeof $response === 'undefined' ? null : $response, $task, $prefs, $done, console );
