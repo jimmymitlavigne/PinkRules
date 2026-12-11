@@ -132,6 +132,18 @@ function isExact(code,x){
   const n=key(code), s=key(String(x.name||'').replace(/\.[^.]+$/,''));
   return !!n&&s.indexOf(n)>=0;
 }
+function formatVideoGap(ms){
+  if(!Number.isFinite(ms)||ms<0)return '';
+  if(ms===0)return '时长一致';
+  const total=Math.round(ms/1000);
+  if(total===0)return '相差不足 1 秒';
+  const h=Math.floor(total/3600), m=Math.floor(total%3600/60), s=total%60;
+  const parts=[];
+  if(h)parts.push(h+' 小时');
+  if(m)parts.push(m+(s||h?' 分':' 分钟'));
+  if(s)parts.push(s+' 秒');
+  return '相差 '+parts.join(' ');
+}
 function displayInfo(x){
   const raw=(x.languages||[]).join(' ');
   const tags=[];
@@ -142,7 +154,8 @@ function displayInfo(x){
   if(/韩语|韩文|korean|(?:^|\s)ko(?:\s|$)/i.test(raw))tags.push('韩语');
   const d=validDuration(x.duration);
   if(d){const sec=Math.floor(d/1000);tags.push([Math.floor(sec/3600),Math.floor(sec/60)%60,sec%60].map(n=>('0'+n).slice(-2)).join(':'));}
-  if(Number.isFinite(x.videoGapMs)&&x.videoGapMs>=0)tags.push('相差 '+(Math.round(x.videoGapMs/100)/10)+'秒');
+  const gapText=formatVideoGap(x.videoGapMs);
+  if(gapText)tags.push(gapText);
   return tags.length?' · '+tags.join(' / '):'';
 }
 function fingerprint(x){return JSON.stringify([x.code,x.name,x.ext,x.duration,x.order]);}
