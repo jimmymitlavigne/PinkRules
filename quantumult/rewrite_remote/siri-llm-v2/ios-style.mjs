@@ -16,4 +16,13 @@ function patchIOS(code,css){
   once('`;var Sn=', '\n'+css+'\n`;var Sn=');
   return code;
 }
-export const applyIOS=code=>patchIOS(code,css);
+function fixedTabs(code,css){
+ const once=(a,b)=>{if(code.split(a).length!==2)throw Error("fixed tabs anchor "+a);code=code.replace(a,()=>b);};
+ once('...ho.map(r=>u("button",{type:"button",class:"tab"', '...ho.filter(r=>r.id!=="overview").map(r=>u("button",{type:"button",class:"tab"');
+ once('L("chevron",20),"设置"),u("h1"', 'L("chevron",20),"概览"),u("h1"');
+ once('ve.nav.classList.toggle("ios-detail",v.page!=="overview");','');
+ once('`;var Sn=', '\n'+css+'\n`;var Sn=');
+ return code;
+}
+const tabCSS="\n/* Four fixed bottom tabs on all screen sizes. */\n:root{--tab-h:60px}\n.shell{display:block;min-height:100vh}\n.main{display:block;min-width:0;padding:0}\n.tabs,.tabs.ios-detail{position:fixed;z-index:6;inset:auto 0 0 0;display:flex;flex-direction:row;align-items:center;gap:0;width:100%;max-width:none;height:auto;min-height:var(--tab-h);margin:0;padding:5px max(8px,env(safe-area-inset-right)) calc(5px + env(safe-area-inset-bottom)) max(8px,env(safe-area-inset-left));border:0;border-top:.5px solid var(--line);border-radius:0;background:var(--glass);overflow:visible}\n.tabs .side-brand,.tabs .ios-chevron{display:none}\n.tabs .tab,.tabs .tab[aria-current=page]{display:flex;flex:1 1 0;flex-direction:column;justify-content:center;align-items:center;gap:3px;width:auto;min-width:0;min-height:50px;padding:3px 0;border:0;border-radius:8px;background:transparent;color:var(--muted);text-align:center;font-size:11px;line-height:1.2;font-weight:500;box-shadow:none}\n.tabs .tab+.tab{border:0}\n.tabs .tab[aria-current=page]{color:var(--link);background:transparent}\n.tabs .tab .ico,.tabs .tab:nth-of-type(n) .ico{width:28px;height:25px;border-radius:0;color:inherit;background:transparent}\n.tabs .tab .ico .ic{width:24px;height:24px;stroke-width:1.8}\n.tabs .tab-label{flex:0}\n.appbar{position:sticky;top:0;z-index:5}\n.appbar.ios-detail{display:grid;grid-template-columns:minmax(70px,1fr) minmax(0,2fr) minmax(70px,1fr);padding:env(safe-area-inset-top) max(16px,env(safe-area-inset-right)) 0 max(16px,env(safe-area-inset-left));min-height:49px;border-bottom:.5px solid var(--line)}\n.appbar.ios-detail .ios-back{display:flex;align-items:center}\n.appbar.ios-detail .page-title{font-size:17px;font-weight:600;letter-spacing:0;text-align:center}\n.appbar.ios-detail .pill{justify-self:end;font-size:11px;white-space:nowrap}\n.page{max-width:760px;padding-bottom:calc(var(--tab-h) + env(safe-area-inset-bottom) + 100px)}\n.savebar{left:50%;bottom:calc(var(--tab-h) + env(safe-area-inset-bottom) + 10px)}\n@media(min-width:900px){.appbar{padding:24px 32px 14px}.appbar.ios-detail{padding:12px 32px}.tabs{padding-left:max(8px,calc((100vw - 760px)/2));padding-right:max(8px,calc((100vw - 760px)/2))}}\n";
+export const applyIOS=code=>fixedTabs(patchIOS(code,css),tabCSS);
