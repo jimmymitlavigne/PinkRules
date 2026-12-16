@@ -1,0 +1,207 @@
+diff --git a/src/constants.mjs b/src/constants.mjs
+index 084dc65..58020e5 100644
+--- a/src/constants.mjs
++++ b/src/constants.mjs
+@@ -17,7 +17,7 @@ export const ENTRY_PATH = "/gateway/oauth/banned";
+ export const PANEL_PATH = "/siri-llm/";
+ 
+ /** 请求模型服务时带的 User-Agent（有些中转会拦截默认的 Surge UA） */
+-export const USER_AGENT = "SiriLLM/1.0 (Surge)";
++export const USER_AGENT = globalThis.$task ? "SiriLLM/1.0 (Quantumult X)" : "SiriLLM/1.0 (Surge)";
+ 
+ const escapeHost = host => host.replaceAll(".", String.raw`\.`);
+ const escapePath = path => path.replaceAll("/", String.raw`\/`);
+diff --git a/src/forward.mjs b/src/forward.mjs
+index d966183..25d4ffa 100644
+--- a/src/forward.mjs
++++ b/src/forward.mjs
+@@ -1,7 +1,7 @@
+ import { fetch } from "./deps.mjs";
+ 
+ /** 转发时不带的请求头：由 fetch 自己算（地址、长度、连接），或会让对方压缩 */
+-const SKIP_REQUEST = /^(?::.*|host|content-length|connection|keep-alive|proxy-connection|accept-encoding)$/i;
++const SKIP_REQUEST = /^(?::.*|host|content-length|connection|keep-alive|proxy-connection|transfer-encoding|accept-encoding)$/i;
+ /** 转发回来的响应不带的头：内容已经解开，长度和编码对不上了 */
+ const SKIP_RESPONSE = /^(?:content-length|content-encoding|transfer-encoding|connection|keep-alive)$/i;
+ /** 等原服务器最多多少秒 */
+@@ -11,9 +11,9 @@ const pick = (headers, skip) => Object.fromEntries(Object.entries(headers ?? {})
+ 
+ /** Quantumult X 的 echo 脚本只能返回响应、不能说「放行」：要放行时自己把原请求发出去，响应原样交回去 */
+ export async function forward() {
+-	const { url, method = "GET", headers, body } = globalThis.$request ?? {};
++	const { url, method = "GET", headers, body, bodyBytes } = globalThis.$request ?? {};
+ 	try {
+-		const response = await fetch({ url, method, headers: pick(headers, SKIP_REQUEST), ...(body && { body }), timeout: TIMEOUT });
++		const response = await fetch({ url, method, headers: pick(headers, SKIP_REQUEST), ...(bodyBytes?.byteLength ? { bodyBytes } : body ? { body } : {}), "auto-redirect": false, timeout: TIMEOUT });
+ 		return { status: response.status, headers: pick(response.headers, SKIP_RESPONSE), body: response.body ?? "" };
+ 	} catch {
+ 		return { status: 502, headers: { "Content-Type": "text/plain; charset=utf-8" }, body: "Bad Gateway" };
+diff --git a/src/main.mjs b/src/main.mjs
+index e743017..247707c 100644
+--- a/src/main.mjs
++++ b/src/main.mjs
+@@ -1,3 +1,4 @@
++import { requestBody } from "./request-body.mjs";
+ import { secondsLeft } from "./budget.mjs";
+ import { BLANK_REFINEMENTS, composeSystem, splitCompose } from "./compose.mjs";
+ import { resolveConfig } from "./config.mjs";
+@@ -210,7 +211,7 @@ export async function run() {
+ 	try {
+ 		const args = loadArgs();
+ 		setLogLevel(args.LogLevel);
+-		const request = readRequest(globalThis.$request?.body, globalThis.$request?.headers);
++		const request = readRequest(requestBody(globalThis.$request), globalThis.$request?.headers);
+ 		if (!request) {
+ 			log.warn("请求体不是预期的 Siri 格式，已原样放行");
+ 			notifyPassThrough("请求格式看不懂，已交给千问", lines("这条请求不是预期的 Siri 对话，没有用你的模型。", "把日志等级调到 DEBUG 再问一次，日志里会有请求的结构。"));
+diff --git a/src/request-body.mjs b/src/request-body.mjs
+new file mode 100644
+index 0000000..9a1722c
+--- /dev/null
++++ b/src/request-body.mjs
+@@ -0,0 +1,27 @@
++/** QX 可能只交出 bodyBytes。优先使用文本，缺失时严格解码 UTF-8。
++ * 没有 TextDecoder 的脚本环境也能处理中文和跨块的多字节字符。
++ */
++export function requestBody(request) {
++	const { body, bodyBytes } = request ?? {};
++	if (body || !bodyBytes?.byteLength) return body;
++	const bytes = new Uint8Array(bodyBytes);
++	try {
++		if (typeof TextDecoder === "function") return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
++		const parts = [];
++		for (let start = 0; start < bytes.length; ) {
++			let end = Math.min(start + 8192, bytes.length);
++			while (end > start && (bytes[end] & 0xc0) === 0x80) end--;
++			if (end === start) return undefined;
++			let encoded = "";
++			for (let i = start; i < end; i++) {
++				const b = bytes[i];
++				encoded += b < 128 && b !== 37 ? String.fromCharCode(b) : "%" + b.toString(16).padStart(2, "0");
++			}
++			parts.push(decodeURIComponent(encoded));
++			start = end;
++		}
++		return parts.join("").replace(/^\uFEFF/, "");
++	} catch {
++		return undefined;
++	}
++}
+diff --git a/src/settings.mjs b/src/settings.mjs
+index 3dc92d8..fec9156 100644
+--- a/src/settings.mjs
++++ b/src/settings.mjs
+@@ -34,8 +34,7 @@ export function saveSettings({ set = {}, remove = [] } = {}) {
+ 	const next = { ...readSettings(), ...set };
+ 	for (const name of remove) delete next[name];
+ 	pruneCustom(next);
+-	if (Object.keys(next).length > 0) Storage.setItem(KEY, next);
+-	else Storage.removeItem(KEY);
++	persist(next);
+ 	return next;
+ }
+ 
+@@ -59,6 +58,13 @@ function pruneCustom(settings) {
+  */
+ export function clearSettings({ keepCustom = false } = {}) {
+ 	const kept = keepCustom ? Object.entries(readSettings()).filter(([name]) => name === "CustomIds" || parseCustomName(name)) : [];
+-	if (kept.length > 0) Storage.setItem(KEY, Object.fromEntries(kept));
+-	else Storage.removeItem(KEY);
++	persist(Object.fromEntries(kept));
++}
++
++/** QX 写入失败时告知面板，避免显示保存成功。 */
++function persist(settings) {
++	const result = Object.keys(settings).length ? Storage.setItem(KEY, settings) : Storage.removeItem(KEY);
++	if (globalThis.$prefs && result === false && (Object.keys(settings).length || Storage.getItem(KEY, null) != null)) {
++		throw new Error("Quantumult X 未能保存设置，请检查本地存储后重试。");
++	}
+ }
+diff --git a/src/web.mjs b/src/web.mjs
+index 235d1d1..a5d9808 100644
+--- a/src/web.mjs
++++ b/src/web.mjs
+@@ -1,3 +1,4 @@
++import { requestBody } from "./request-body.mjs";
+ import { ENTRY_PATH, OAUTH_HOST, PANEL_PATH } from "./constants.mjs";
+ import { complete, log, setLogLevel } from "./log.mjs";
+ import { headerOf } from "./headers.mjs";
+@@ -67,7 +68,9 @@ async function api(request, action) {
+ 	if (site && site !== "same-origin") return json(403, { ok: false, error: "不允许从别的网页调用。" });
+ 	if (!checkToken(headerOf(request.headers, TOKEN_HEADER))) return json(401, { ok: false, error: "链接已过期，请回到设置里重新打开。" });
+ 	try {
+-		return json(200, await handleApi(action, request.body));
++		const raw = requestBody(request);
++		if (request.bodyBytes?.byteLength && !raw) return json(400, { ok: false, error: "无法读取请求内容，请使用 UTF-8。" });
++		return json(200, await handleApi(action, raw));
+ 	} catch (error) {
+ 		if (error instanceof ApiError) return json(error.status, { ok: false, error: error.message });
+ 		throw error;
+diff --git a/test/platform-runtime.test.mjs b/test/platform-runtime.test.mjs
+index 796284d..e6198e7 100644
+--- a/test/platform-runtime.test.mjs
++++ b/test/platform-runtime.test.mjs
+@@ -22,9 +22,9 @@ const openaiReply = content => ({ choices: [{ message: { content } }] });
+ const toolCall = args => ({ choices: [{ message: { content: null, tool_calls: [{ type: "function", function: { name: "generate_image", arguments: JSON.stringify(args) } }] } }] });
+ 
+ /** 在沙盒里跑一个打包文件，返回 $done 收到的参数 */
+-function run(env, file, { argument, body, url = SIRI_URL, headers = {}, method = "POST", trigger } = {}) {
++function run(env, file, { argument, body, bodyBytes, url = SIRI_URL, headers = {}, method = "POST", trigger } = {}) {
+ 	env.done.length = 0;
+-	const sandbox = { ...env.globals, console: { log() {} }, $argument: argument, $trigger: trigger, $request: { url, method, headers, body } };
++	const sandbox = { ...env.globals, console: { log() {} }, $argument: argument, $trigger: trigger, $request: { url, method, headers, body, bodyBytes } };
+ 	vm.createContext(sandbox);
+ 	vm.runInContext(code[file], sandbox, { filename: file });
+ 	return env.waitDone();
+@@ -303,3 +303,51 @@ test("画图成功后图片放得进 Loon / Stash 的存储（超过 5 张时旧
+ 		else assert.equal(keys.length, 7, "Stash 上旧的被写成空串");
+ 	}
+ });
++
++const utf8 = text => new TextEncoder().encode(text).buffer;
++
++test("Quantumult X：只有 bodyBytes 时也能提问，保留中文、百分号和跨块字符", async t => {
++	const up = await startUpstream((_, res) => reply(res, openaiReply("回答成功")));
++	t.after(() => up.close());
++	const qx = createQuantumultX();
++	saveSettings(qx, relaySettings(up));
++	const prompt = "a".repeat(8100) + "你好🐱%20".repeat(40);
++	const bodyBytes = utf8(JSON.stringify(siriBody([{ type: "text", text: prompt }])));
++	const out = await run(qx, "SiriLLM.request.js", { bodyBytes });
++	assert.equal(joinDeltas(parseFrames(out.body)).json.content, "回答成功");
++	assert.ok(qx.calls[0].body.includes(prompt));
++	assert.equal(qx.calls[0].headers["User-Agent"], "SiriLLM/1.0 (Quantumult X)");
++});
++
++test("Quantumult X：无法解码时原样转发字节，不跟随重定向", async () => {
++	const qx = createQuantumultX();
++	const bodyBytes = Uint8Array.of(0xff, 0x01, 0x00, 0x81).buffer;
++	qx.globals.$task.fetch = async opts => {
++		qx.calls.push(opts);
++		return { statusCode: 307, headers: { Location: "https://example.com/" }, body: "" };
++	};
++	const out = await run(qx, "SiriLLM.request.js", { bodyBytes, headers: { "Transfer-Encoding": "chunked" } });
++	assert.match(out.status, /^HTTP\/1.1 307 /);
++	assert.equal(qx.calls.length, 1);
++	assert.equal(qx.calls[0].opts.redirection, false);
++	assert.equal(qx.calls[0].headers["Transfer-Encoding"], undefined);
++	assert.deepEqual(qx.calls[0].bodyBytes, bodyBytes);
++});
++
++test("Quantumult X：面板读取字节，拒绝无效编码，存储写入失败会提示", async () => {
++	const qx = createQuantumultX();
++	const origin = "https://" + OAUTH_HOST;
++	const entry = await run(qx, "SiriLLM.web.js", { url: origin + ENTRY_PATH, method: "GET" });
++	const token = new URL(entry.headers.Location).searchParams.get("t");
++	const post = bodyBytes => run(qx, "SiriLLM.web.js", { url: origin + PANEL_PATH + "api/save", headers: { "x-siri-token": token }, bodyBytes });
++	const payload = utf8(JSON.stringify({ set: { Timeout: "45" } }));
++	assert.equal(JSON.parse((await post(payload)).body).ok, true);
++	assert.equal(JSON.parse(qx.store.get("SiriLLMSettings")).Timeout, "45");
++	assert.match((await post(Uint8Array.of(0xff).buffer)).status, /^HTTP\/1.1 400 /);
++	const write = qx.globals.$prefs.setValueForKey;
++	qx.globals.$prefs.setValueForKey = (value, key) => key !== "SiriLLMSettings" && write(value, key);
++	const failed = JSON.parse((await post(utf8(JSON.stringify({ set: { Timeout: "60" } })))).body);
++	assert.equal(failed.ok, false);
++	assert.match(failed.error, /未能保存/);
++	assert.equal(JSON.parse(qx.store.get("SiriLLMSettings")).Timeout, "45");
++});
