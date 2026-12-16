@@ -19,3 +19,7 @@ V2 修改了实际发布的 request/web 两个脚本。发布前进行了 JS 语
 ## 构建与来源
 
 `build-v2.mjs` 从 V1 的已打包脚本重建 V2；构建锚点对应 V1 提交 0a10749c8f6262dd8ffa21412408da942f098d99 中的脚本，V1 更新后需要重新审查。上游版权与第三方许可证保留。参见 [V1 文档](../siri-llm/README.md)、[Google Gemini Generate Content API](https://ai.google.dev/api/generate-content)。
+
+## iOS 设置风格面板
+
+V2 使用 iOS 设置式分组列表：手机首页菜单进入二级页、左上角返回；宽屏为侧栏。采用系统浅色／深色、绿色开关及蓝色操作按钮，取消动态玻璃与外观折射设置。模型、测试、提示词、接管及保存草稿机制不变。`ios-style.mjs` 集成于 `build-v2.mjs`，用于复现面板样式。网页模仿 iOS 设置视觉而非系统原生应用；未在 iPhone Safari 真机验证。

@@ -3,6 +3,7 @@
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
+import { applyIOS } from "./ios-style.mjs";
 const here=dirname(fileURLToPath(import.meta.url));
 function v2GeminiRequest(cfg,system,messages,maxTokens,tools){
   const headers={"Content-Type":"application/json",Accept:"application/json","User-Agent":cfg.userAgent||"SiriLLM/2.0 (Quantumult X)", "x-goog-api-key":cfg.key};
@@ -32,7 +33,8 @@ function patchBundle(code,name){
 mkdirSync(join(here,"dist"),{recursive:true});
 for(const name of ["SiriLLM.request.js","SiriLLM.web.js","SiriLLM.account.js","SiriLLM.image.js"]){
  const source=readFileSync(join(here,"../siri-llm/dist",name),"utf8");
- const output=/request\.js$|web\.js$/.test(name)?patchBundle(source,name):source;
+ let output=/request\.js$|web\.js$/.test(name)?patchBundle(source,name):source;
+ if(name==="SiriLLM.web.js")output=applyIOS(output);
  new Function(output);
  writeFileSync(join(here,"dist",name),output);
 }
