@@ -65,6 +65,16 @@ HOST-SUFFIX,openai.com,AC
 HOST-SUFFIX,segment.io,AC
 HOST-SUFFIX,sentry.io,AC
 HOST-SUFFIX,turn.livekit.cloud,AC
+;Muse AI
+HOST-SUFFIX,muse.ai,AC
+HOST-SUFFIX,meta.ai,AC
+HOST-SUFFIX,metaaivm.com,AC
+HOST-SUFFIX,metaaiusercontent.com,AC
+HOST-SUFFIX,ecto1usercontent.com,AC
+HOST-SUFFIX,meta-agents-apps.workers.dev,AC
+HOST-SUFFIX,auth.meta.com,AC
+HOST,accountscenter.meta.com,AC
+HOST,nest-static.fbcdn.net,AC
 ;shapr
 HOST-SUFFIX,shapr3d.com,AC
 HOST-KEYWORD,shapr3d,AC
