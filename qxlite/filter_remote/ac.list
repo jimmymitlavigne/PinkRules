@@ -41,6 +41,17 @@ HOST-SUFFIX,client-api.arkoselabs.com,AC
 HOST-SUFFIX,host.livekit.cloud,AC
 HOST-SUFFIX,turn.livekit.cloud,AC
 
+# AI：Meta Muse AI
+HOST-SUFFIX,muse.ai,AC
+HOST-SUFFIX,meta.ai,AC
+HOST-SUFFIX,metaaivm.com,AC
+HOST-SUFFIX,metaaiusercontent.com,AC
+HOST-SUFFIX,ecto1usercontent.com,AC
+HOST-SUFFIX,meta-agents-apps.workers.dev,AC
+HOST-SUFFIX,auth.meta.com,AC
+HOST,accountscenter.meta.com,AC
+HOST,nest-static.fbcdn.net,AC
+
 # AI：Anthropic、Claude、Claude Code 及必要服务端点
 HOST-SUFFIX,anthropic.com,AC
 HOST-SUFFIX,claude.ai,AC
