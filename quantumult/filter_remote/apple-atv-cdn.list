@@ -2,3 +2,11 @@
 HOST,vod-ak-aoc.tv.apple.com,Apple TV CDN
 HOST,vod-ap-aoc.tv.apple.com,Apple TV CDN
 HOST,vod-fa-aoc.tv.apple.com,Apple TV CDN
+
+# AMT 视频 CDN
+HOST,vod-ak-amt.tv.apple.com,Apple TV CDN
+HOST,vod-ap-amt.tv.apple.com,Apple TV CDN
+HOST,vod-fa-amt.tv.apple.com,Apple TV CDN
+
+# 其他点播 CDN
+HOST-WILDCARD,vod-*.tv.apple.com,Apple TV CDN
